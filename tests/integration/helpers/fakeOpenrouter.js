@@ -7,6 +7,7 @@
 let nextReply = "Default fake reply";
 let nextStream = null;
 let failure = null;
+const speechAudio = Buffer.from("fake mp3 data");
 
 module.exports = {
   chat: {
@@ -24,6 +25,13 @@ module.exports = {
         }
         return { choices: [{ message: { content: nextReply } }] };
       }),
+    },
+  },
+  audio: {
+    speech: {
+      create: jest.fn(async () => ({
+        arrayBuffer: async () => speechAudio,
+      })),
     },
   },
   __setReply(reply) {

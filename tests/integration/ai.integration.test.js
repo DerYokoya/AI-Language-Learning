@@ -14,9 +14,27 @@ const app = require("../../server");
 beforeEach(async () => {
   await realDb.reset();
   fakeOpenrouter.chat.completions.create.mockClear();
+  fakeOpenrouter.audio.speech.create.mockClear();
 });
 
 afterAll(() => realDb.end());
+
+describe("POST /api/ai/speech", () => {
+  it("returns MP3 bytes from the TTS provider", async () => {
+    const res = await request(app).post("/api/ai/speech").send({
+      input: "Hola, ¿cómo estás?",
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/audio\/mpeg/);
+    expect(res.body).toEqual(Buffer.from("fake mp3 data"));
+    expect(fakeOpenrouter.audio.speech.create).toHaveBeenCalledWith({
+      model: "fish-audio/s2.1-pro-free:free",
+      input: "Hola, ¿cómo estás?",
+      response_format: "mp3",
+    });
+  });
+});
 
 describe("POST /api/ai/ask", () => {
   it("returns a tutor reply for the default conversation mode", async () => {

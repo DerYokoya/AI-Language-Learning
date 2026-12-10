@@ -502,7 +502,7 @@ export async function generateRoleplayIntro(
       if (autoReadEnabled) {
         try {
           const { speak } = await import("./chat.js");
-          speak(data.reply, langMap[targetLanguage]);
+          speak(data.reply);
         } catch (speakErr) {
           console.warn("Could not speak message:", speakErr);
         }
@@ -541,7 +541,7 @@ export async function generateRoleplayIntro(
     if (autoReadEnabled) {
       try {
         const { speak } = await import("./chat.js");
-        speak(fallbackMessage, langMap[targetLanguage]);
+        speak(fallbackMessage);
       } catch (speakErr) {
         console.warn("Could not speak fallback message:", speakErr);
       }

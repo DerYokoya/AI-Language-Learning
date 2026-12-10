@@ -7,6 +7,7 @@ import {
   persistMessage,
 } from "./main.js";
 import { langMap } from "./languages.js";
+import { playSpeech, stopSpeech } from "./speech.js";
 
 const chatWindow = document.getElementById("chat-window");
 const userInput = document.getElementById("user-input");
@@ -127,22 +128,6 @@ function getModePrompt(userMessage, targetLanguage, difficulty) {
   }
 }
 
-// Speech synthesis setup
-let cachedVoices = [];
-speechSynthesis.onvoiceschanged = () => {
-  cachedVoices = speechSynthesis.getVoices();
-};
-
-function getVoiceForLang(langCode) {
-  const voices = cachedVoices.length
-    ? cachedVoices
-    : speechSynthesis.getVoices();
-  const exact = voices.find((v) => v.lang === langCode);
-  if (exact) return exact;
-  const prefix = langCode.split("-")[0];
-  return voices.find((v) => v.lang.startsWith(prefix)) || null;
-}
-
 async function ensureMicAccess() {
   // Check permissions API first when available
   try {
@@ -185,20 +170,6 @@ async function ensureMicAccess() {
   }
 }
 
-function waitForVoices() {
-  return new Promise((resolve) => {
-    let voices = speechSynthesis.getVoices();
-    if (voices.length) {
-      resolve(voices);
-      return;
-    }
-    speechSynthesis.onvoiceschanged = () => {
-      voices = speechSynthesis.getVoices();
-      resolve(voices);
-    };
-  });
-}
-
 export function stripMarkdown(text) {
   return text
     .replace(/```[\s\S]*?```/g, "")
@@ -217,20 +188,16 @@ export function stripMarkdown(text) {
     .trim();
 }
 
-export async function speak(text, langCode) {
-  if (!autoReadEnabled) return;
+export async function speak(text, { force = false } = {}) {
+  if (!autoReadEnabled && !force) return false;
 
-  await waitForVoices();
-  const clean = stripMarkdown(text);
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = langCode;
-
-  const voice = getVoiceForLang(langCode);
-  if (voice) utter.voice = voice;
-
-  utter.rate = 1;
-  utter.pitch = 1;
-  speechSynthesis.speak(utter);
+  try {
+    return await playSpeech(stripMarkdown(text));
+  } catch (error) {
+    console.error("Speech playback failed:", error);
+    addMessage("⚠️ Audio playback failed. Please try again.", "system-error");
+    return false;
+  }
 }
 
 export function addMessage(text, sender) {
@@ -489,7 +456,7 @@ export async function sendMessage() {
     conversationHistory.push({ sender: "ai", text: reply });
     persistMessage("ai", reply, streamingMessage.innerHTML);
     saveCurrentChat();
-    speak(reply, langMap[targetLanguage]);
+    speak(reply);
 
     if (conversationHistory.length > RECENT_CONTEXT_MESSAGES) {
       refreshConversationSummary();
@@ -626,15 +593,10 @@ ttsReplayBtn.addEventListener("click", () => {
     addMessage("⚠️ No AI message to replay yet.", "system-error");
     return;
   }
-  const targetLanguage = document.getElementById("language-select").value;
-  const langCode = langMap[targetLanguage] || "en-US";
-  const clean = stripMarkdown(lastAIMessage);
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = langCode;
-  speechSynthesis.speak(utter);
+  speak(lastAIMessage, { force: true });
 });
 
 ttsStopBtn.addEventListener("click", () => {
-  speechSynthesis.cancel();
+  stopSpeech();
   addMessage("🔇 Voice playback stopped.", "system-success");
 });

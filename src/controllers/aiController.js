@@ -1,5 +1,6 @@
 const client = require("../services/openrouter");
 const AppError = require("../utils/AppError");
+const TEXT_MODEL = "meta/muse-ember-1.1:free";
 
 function buildTutorPrompt(prompt, targetLanguage, difficulty) {
   return `
@@ -41,7 +42,7 @@ module.exports = {
       // Special handling for cloze mode - bypass the tutor wrapper entirely
       if (mode === "cloze") {
         const completion = await client.chat.completions.create({
-          model: "openrouter/free",
+          model: TEXT_MODEL,
           messages: [
             { 
               role: "system", 
@@ -65,7 +66,7 @@ module.exports = {
       // Flashcard mode — also needs clean JSON output, not tutor prose
       if (mode === "flashcard") {
         const completion = await client.chat.completions.create({
-          model: "openrouter/free",
+          model: TEXT_MODEL,
           messages: [
             {
               role: "system",
@@ -85,7 +86,7 @@ module.exports = {
       // Listening mode — must return ONLY the sentence, no extra text
       if (mode === "listening") {
         const completion = await client.chat.completions.create({
-          model: "openrouter/free",
+          model: TEXT_MODEL,
           messages: [
             {
               role: "system",
@@ -101,7 +102,7 @@ module.exports = {
       const fullPrompt = buildTutorPrompt(prompt, targetLanguage, difficulty);
 
       const completion = await client.chat.completions.create({
-        model: "openrouter/free",
+        model: TEXT_MODEL,
         messages: [
           { role: "system", content: "You are a helpful language tutor." },
           { role: "user", content: fullPrompt },
@@ -123,7 +124,7 @@ module.exports = {
     try {
       const { prompt, targetLanguage, difficulty, summary, recentMessages } = req.body;
       const completion = await client.chat.completions.create({
-        model: "openrouter/free",
+        model: TEXT_MODEL,
         messages: [
           { role: "system", content: "You are a helpful language tutor." },
           { role: "user", content: buildTutorPrompt(prompt, targetLanguage, difficulty) + buildContextPrompt(summary, recentMessages) },
@@ -163,7 +164,7 @@ module.exports = {
         .map(({ sender, text }) => `${sender === "user" ? "Student" : "Tutor"}: ${text}`)
         .join("\n");
       const completion = await client.chat.completions.create({
-        model: "openrouter/free",
+        model: TEXT_MODEL,
         messages: [
           {
             role: "system",
@@ -183,6 +184,34 @@ module.exports = {
       }
       console.error("AI summary request failed:", err);
       next(new AppError("AI request failed", 503));
+    }
+  },
+
+  async speech(req, res, next) {
+    try {
+      const { input } = req.body || {};
+      if (typeof input !== "string" || !input.trim()) {
+        return next(new AppError("Text to read is required.", 400));
+      }
+      if (input.length > 5000) {
+        return next(new AppError("Text to read must be 5000 characters or fewer.", 400));
+      }
+
+      const audio = await client.audio.speech.create({
+        model: "fish-audio/s2.1-pro-free:free",
+        input: input.trim(),
+        response_format: "mp3",
+      });
+
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(Buffer.from(await audio.arrayBuffer()));
+    } catch (err) {
+      if (err.status === 429) {
+        return next(new AppError("Rate limit reached. Please wait a moment before trying again.", 429));
+      }
+      console.error("AI speech request failed:", err);
+      next(new AppError("Speech generation failed", 503));
     }
   },
 };

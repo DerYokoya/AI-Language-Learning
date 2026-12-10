@@ -65,7 +65,7 @@ Exercices de complétion générés par l'IA. Chaque question présente une phra
 
 ### Outils vocaux intégrés
 - **Reconnaissance vocale** — Exprimez vos réponses à l'oral plutôt qu'à l'écrit.
-- **Synthèse vocale** — Activez la lecture automatique pour que les réponses de l'IA soient lues à voix haute. Relancez ou arrêtez la lecture à tout moment.
+- **Synthèse vocale** — Activez la lecture automatique pour que les réponses de l'IA soient lues à voix haute avec Fish Audio S2.1 Pro Free via OpenRouter. Relancez ou arrêtez la lecture à tout moment.
 
 ### Authentification complète de l'utilisateur
 - Inscription et connexion sécurisées grâce à des mots de passe hachés avec **bcrypt**.
@@ -88,7 +88,7 @@ Une fois connecté, toutes les sessions de chat, les messages, les fiches et les
 
 ### Limitation du débit
 L'API est protégée contre les abus grâce à une limitation du débit par route via `express-rate-limit` :
-- **`/api/ai/ask`** — les visiteurs sont limités à 10 requêtes par minute (en fonction de l'adresse IP) ; les utilisateurs authentifiés ont droit à 30 requêtes par minute (en fonction de l'identifiant utilisateur). Tout dépassement de cette limite entraîne le renvoi d’une réponse `429` accompagnée d’un message convivial dans l’interface utilisateur.
+- **`/api/ai`** — tous les points de terminaison IA, y compris la synthèse vocale, partagent une limite de 10 requêtes par minute pour les visiteurs (en fonction de l'adresse IP) et de 30 requêtes par minute pour les utilisateurs authentifiés (en fonction de leur identifiant).
 - **`/api/auth`** — tous les points de terminaison d’authentification (connexion, inscription, actualisation) sont limités à 20 requêtes toutes les 15 minutes par adresse IP, ce qui permet de se prémunir contre les attaques par force brute.
 
 ### Gestion du contexte du LLM
@@ -186,6 +186,7 @@ Toutes les routes API sont préfixées par `/api`.
 | Méthode | Point de terminaison | Description |
 |---|---|---|
 | `POST` | `/ask` | Envoie une question ; renvoie une réponse du tuteur IA. Limite de requêtes : 10 requêtes/min (utilisateurs non authentifiés), 30 requêtes/min (utilisateurs authentifiés). |
+| `POST` | `/speech` | Génère une voix au format MP3 avec Fish Audio S2.1 Pro Free. Le texte est limité à 5 000 caractères. |
 
 ### Stockage — `/api/storage` *(authentification requise)*
 | Méthode | Point de terminaison | Description |

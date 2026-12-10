@@ -1,8 +1,14 @@
 const mockCreate = jest.fn();
+const mockSpeechCreate = jest.fn();
 jest.mock("../src/services/openrouter", () => ({
   chat: {
     completions: {
       create: mockCreate,
+    },
+  },
+  audio: {
+    speech: {
+      create: mockSpeechCreate,
     },
   },
 }));
@@ -13,6 +19,7 @@ function mockRes() {
   const res = {};
   res.status = jest.fn().mockReturnValue(res);
   res.json = jest.fn().mockReturnValue(res);
+  res.send = jest.fn().mockReturnValue(res);
   res.setHeader = jest.fn();
   res.flushHeaders = jest.fn();
   res.write = jest.fn();
@@ -24,7 +31,10 @@ function mockNext() {
   return jest.fn();
 }
 
-beforeEach(() => mockCreate.mockReset());
+beforeEach(() => {
+  mockCreate.mockReset();
+  mockSpeechCreate.mockReset();
+});
 
 describe("aiController.ask", () => {
   it("returns the AI reply on a successful request", async () => {
@@ -39,6 +49,9 @@ describe("aiController.ask", () => {
     await aiController.ask(req, res, next);
 
     expect(res.json).toHaveBeenCalledWith({ reply: "¡Hola! ¿Cómo estás?" });
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "meta/muse-ember-1.1:free" }),
+    );
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -93,5 +106,61 @@ describe("aiController.stream", () => {
     expect(res.write).toHaveBeenNthCalledWith(3, "data: [DONE]\n\n");
     expect(res.end).toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("aiController.speech", () => {
+  it("returns generated MP3 audio from the configured TTS model", async () => {
+    const audioBytes = Buffer.from("fake mp3 data");
+    mockSpeechCreate.mockResolvedValueOnce({
+      arrayBuffer: async () => audioBytes,
+    });
+
+    const req = { body: { input: "  Hola, ¿cómo estás?  " } };
+    const res = mockRes();
+    const next = mockNext();
+
+    await aiController.speech(req, res, next);
+
+    expect(mockSpeechCreate).toHaveBeenCalledWith({
+      model: "fish-audio/s2.1-pro-free:free",
+      input: "Hola, ¿cómo estás?",
+      response_format: "mp3",
+    });
+    expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "audio/mpeg");
+    expect(res.send).toHaveBeenCalledWith(audioBytes);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing request body", undefined],
+    ["missing text", {}],
+    ["empty text", { input: "   " }],
+    ["text over the limit", { input: "a".repeat(5001) }],
+  ])("rejects %s without calling the TTS provider", async (_label, body) => {
+    const req = { body };
+    const res = mockRes();
+    const next = mockNext();
+
+    await aiController.speech(req, res, next);
+
+    expect(mockSpeechCreate).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  it("maps provider rate limits to a friendly 429 error", async () => {
+    const error = new Error("rate limited");
+    error.status = 429;
+    mockSpeechCreate.mockRejectedValueOnce(error);
+
+    const req = { body: { input: "Hello" } };
+    const res = mockRes();
+    const next = mockNext();
+
+    await aiController.speech(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 429 }),
+    );
   });
 });

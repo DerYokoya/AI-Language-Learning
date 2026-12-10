@@ -70,14 +70,8 @@ async function startListeningPractice() {
 
     addMessage(`🔊 **Listen:** ${cleanSentence}`, "ai");
 
-    // Short delay before speaking
-    setTimeout(() => {
-      // Speak the sentence
-      const utter = new SpeechSynthesisUtterance(cleanSentence);
-      utter.lang = langCode;
-      utter.rate = 0.9; // Slightly slower for better comprehension
-      speechSynthesis.speak(utter);
-
+    // Let the student hear the full sentence before prompting them to repeat it.
+    if (await speak(cleanSentence, { force: true })) {
       addMessage(
         "🎤 **Now it's your turn!** Speak the sentence you heard. Click the microphone button when ready.",
         "system-success",
@@ -95,7 +89,7 @@ async function startListeningPractice() {
       window.listeningTargetLanguage = targetLanguage;
       window.listeningLangCode = langCode;
       window.listeningPracticeActive = true;
-    }, 500);
+    }
   } catch (error) {
     const typingElem = document.getElementById("typing-indicator");
     if (typingElem) typingElem.remove();
@@ -161,7 +155,7 @@ export async function evaluateListeningAttempt(
     // Optionally speak the feedback
     const { autoReadEnabled } = await import("./main.js");
     if (autoReadEnabled) {
-      speak(data.reply, langMap[targetLanguage]);
+      speak(data.reply);
     }
 
     // Ask if they want to continue
