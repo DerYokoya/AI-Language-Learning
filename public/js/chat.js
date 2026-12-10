@@ -191,12 +191,15 @@ export function stripMarkdown(text) {
 export async function speak(text, { force = false } = {}) {
   if (!autoReadEnabled && !force) return false;
 
+  const statusMessage = addMessage("🔊 Preparing audio...", "system-success");
   try {
-    return await playSpeech(stripMarkdown(text));
+    return await playSpeech(stripMarkdown(text), () => statusMessage.remove());
   } catch (error) {
     console.error("Speech playback failed:", error);
     addMessage("⚠️ Audio playback failed. Please try again.", "system-error");
     return false;
+  } finally {
+    statusMessage.remove();
   }
 }
 
@@ -226,6 +229,7 @@ export function addMessage(text, sender) {
   }
 
   saveCurrentChat();
+  return msg;
 }
 
 function createStreamingMessage() {

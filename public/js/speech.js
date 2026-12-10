@@ -14,7 +14,7 @@ export function stopSpeech() {
   playback.resolve(false);
 }
 
-export async function playSpeech(text) {
+export async function playSpeech(text, onPlaybackStart) {
   stopSpeech();
   const requestGeneration = generation;
 
@@ -63,6 +63,10 @@ export async function playSpeech(text) {
     audio.addEventListener("error", () => finish(new Error("Audio playback failed.")), {
       once: true,
     });
-    audio.play().catch(finish);
+    audio.play()
+      .then(() => {
+        if (currentPlayback === playback) onPlaybackStart?.();
+      })
+      .catch(finish);
   });
 }
