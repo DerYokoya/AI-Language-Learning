@@ -124,8 +124,27 @@ export let currentChatId = null;
 export let currentChat = null;
 export let allChats = [];
 
+// Who the cached chats belong to. Account chats are cached locally too (offline
+// fallback), so without this marker they would be mistaken for guest chats
+// once the session expires and the user silently becomes a guest.
 function saveChatSessionsLocal() {
   storage.setItem("chatSessions", JSON.stringify(allChats));
+  storage.setItem("chatSessionsOwner", window.currentUser ? "user" : "guest");
+}
+
+// True if the local chat cache was written by a logged-in session. Caches saved
+// before the owner marker existed are recognised by their server-assigned
+// numeric ids (guest chats use "chat-<timestamp>" ids).
+function localCacheBelongsToAccount() {
+  const owner = storage.getItem("chatSessionsOwner");
+  if (owner) return owner === "user";
+  return loadChatSessionsLocal().some((c) => /^\d+$/.test(String(c.id)));
+}
+
+function clearLocalChatCache() {
+  storage.removeItem("currentChatId");
+  storage.removeItem("chatSessions");
+  storage.removeItem("chatSessionsOwner");
 }
 
 function loadChatSessionsLocal() {
@@ -842,8 +861,7 @@ document.addEventListener(
 
     if (loggedOut) {
       // User signed out — wipe account data and start a fresh guest session.
-      storage.removeItem("currentChatId");
-      storage.removeItem("chatSessions");
+      clearLocalChatCache();
       resetChatState();
       await initializeChatSessions();
       loadAllSettings();
@@ -877,6 +895,13 @@ document.addEventListener(
 // First load — auth.js has already set window.currentUser before this module
 // runs (index.html awaits initAuth() then dynamically imports main.js).
 (async () => {
+  // The session may have expired while the site was closed (refresh token
+  // gone after weeks of inactivity). The "authchange" logout event fired before
+  // this module loaded, so wipe cached account chats here, otherwise they show
+  // up as if they were guest chats (and would even be migrated on next login).
+  if (!window.currentUser && localCacheBelongsToAccount()) {
+    clearLocalChatCache();
+  }
   await initializeChatSessions();
   initFlashcards();
   loadAllSettings();

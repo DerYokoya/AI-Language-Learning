@@ -193,7 +193,12 @@ export async function speak(text, { force = false } = {}) {
 
   const statusMessage = addMessage("🔊 Preparing audio...", "system-success");
   try {
-    return await playSpeech(stripMarkdown(text), () => statusMessage.remove());
+    const language = document.getElementById("language-select")?.value;
+    return await playSpeech(
+      stripMarkdown(text),
+      () => statusMessage.remove(),
+      langMap[language],
+    );
   } catch (error) {
     console.error("Speech playback failed:", error);
     addMessage("⚠️ Audio playback failed. Please try again.", "system-error");
