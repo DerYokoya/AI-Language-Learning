@@ -88,7 +88,7 @@ describe("authController.signup", () => {
   it("calls next with 400 AppError when email is already in use", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 99 }] });
 
-    const req = { body: { email: "taken@example.com", password: "pass" } };
+    const req = { body: { email: "taken@example.com", password: "password123" } };
     const res = mockRes();
     const next = mockNext();
 
@@ -99,6 +99,42 @@ describe("authController.signup", () => {
         statusCode: 400,
         message: "Email already in use",
       }),
+    );
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it("maps a unique-constraint race to 400 instead of 500", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // SELECT: email appears free
+      .mockRejectedValueOnce(Object.assign(new Error("duplicate key"), { code: "23505" }));
+
+    const req = { body: { email: "race@example.com", password: "password123" } };
+    const res = mockRes();
+    const next = mockNext();
+
+    await authController.signup(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 400,
+        message: "Email already in use",
+      }),
+    );
+  });
+
+  it.each([
+    ["a short password", { email: "a@b.com", password: "short" }],
+    ["a non-string email", { email: 42, password: "password123" }],
+    ["an oversized display name", { email: "a@b.com", password: "password123", displayName: "x".repeat(101) }],
+  ])("rejects signup with %s", async (_label, body) => {
+    const req = { body };
+    const res = mockRes();
+    const next = mockNext();
+
+    await authController.signup(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400 }),
     );
     expect(res.json).not.toHaveBeenCalled();
   });
@@ -174,6 +210,19 @@ describe("authController.login", () => {
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 400 }),
     );
+  });
+
+  it("calls next with 400 AppError for non-string credentials instead of crashing", async () => {
+    const req = { body: { email: { nested: true }, password: ["x"] } };
+    const res = mockRes();
+    const next = mockNext();
+
+    await authController.login(req, res, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400 }),
+    );
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 });
 

@@ -5,16 +5,25 @@ const AppError = require("../utils/AppError");
 
 const REFRESH_DAYS = 30;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+const MIN_PASSWORD_LENGTH = 8;
+// bcrypt silently truncates input beyond 72 bytes, so longer passwords would
+// have their effective secret cut off — reject them instead.
+const MAX_PASSWORD_LENGTH = 72;
+const MAX_DISPLAY_NAME_LENGTH = 100;
 
 function setTokenCookies(res, accessToken, refreshToken) {
+  const secure = process.env.NODE_ENV === "production";
   res.cookie("token", accessToken, {
     httpOnly: true,
     sameSite: "lax",
+    secure,
     maxAge: 15 * 60 * 1000,
   });
   res.cookie("refresh_token", refreshToken, {
     httpOnly: true,
     sameSite: "lax",
+    secure,
     // Scoped to /api/auth (not just /api/auth/refresh) so that logout can
     // also read this cookie and revoke the token server-side. Still kept
     // out of every non-auth request.
@@ -41,13 +50,31 @@ module.exports = {
   async signup(req, res, next) {
     try {
       let { email, password, displayName } = req.body;
-      if (!email || !password)
+      if (
+        typeof email !== "string" ||
+        typeof password !== "string" ||
+        !email.trim() ||
+        !password
+      )
         return next(new AppError("Email and password are required", 400));
 
       email = email.trim().toLowerCase();
 
-      if (!EMAIL_RE.test(email))
+      if (email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email))
         return next(new AppError("Please enter a valid email address", 400));
+
+      if (password.length < MIN_PASSWORD_LENGTH)
+        return next(new AppError("Password must be at least 8 characters", 400));
+      if (password.length > MAX_PASSWORD_LENGTH)
+        return next(new AppError("Password must be 72 characters or fewer", 400));
+
+      if (
+        displayName !== undefined &&
+        displayName !== null &&
+        (typeof displayName !== "string" ||
+          displayName.length > MAX_DISPLAY_NAME_LENGTH)
+      )
+        return next(new AppError("Display name must be 100 characters or fewer", 400));
 
       const existing = await db.query("SELECT id FROM users WHERE email=$1", [email]);
       if (existing.rows.length > 0)
@@ -63,6 +90,11 @@ module.exports = {
       await issueTokens(res, user.id);
       res.json({ id: user.id, email: user.email, displayName: user.display_name });
     } catch (err) {
+      // Two concurrent signups with the same email can both pass the SELECT
+      // check above; the unique index is the final arbiter — map its
+      // violation to the same friendly 400 instead of a 500.
+      if (err.code === "23505")
+        return next(new AppError("Email already in use", 400));
       next(err);
     }
   },
@@ -70,7 +102,12 @@ module.exports = {
   async login(req, res, next) {
     try {
       let { email, password } = req.body;
-      if (!email || !password)
+      if (
+        typeof email !== "string" ||
+        typeof password !== "string" ||
+        !email.trim() ||
+        !password
+      )
         return next(new AppError("Email and password are required", 400));
 
       email = email.trim().toLowerCase();

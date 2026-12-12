@@ -17,17 +17,17 @@ describe("cross-cutting error handling", () => {
     expect(res.status).toBe(404);
   });
 
-  it("hides internal error details behind a generic 500 for unexpected (non-operational) errors", async () => {
+  it("maps malformed JSON bodies to a 400 instead of a generic 500", async () => {
     // Malformed JSON is rejected by express.json() with a SyntaxError before
-    // it ever reaches a controller — a good check that the error handler at
-    // the end of the middleware chain catches errors it didn't originate.
+    // it ever reaches a controller — the error handler recognizes body-parser
+    // failures and returns a proper client-error status.
     const res = await request(app)
       .post("/api/auth/login")
       .set("Content-Type", "application/json")
       .send("{not valid json");
 
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "Internal server error" });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Malformed JSON body" });
   });
 
   it("returns a consistent { error } shape for operational AppErrors raised deep in a controller", async () => {

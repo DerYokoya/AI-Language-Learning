@@ -18,14 +18,10 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
 
-CREATE TABLE IF NOT EXISTS user_settings (
-  user_id           INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  theme             TEXT    DEFAULT 'light',
-  language          TEXT    DEFAULT 'Spanish',
-  difficulty        TEXT    DEFAULT 'Beginner',
-  auto_read_enabled BOOLEAN DEFAULT TRUE,
-  updated_at        TIMESTAMPTZ DEFAULT NOW()
-);
+-- user_settings was never wired to the frontend (settings live in
+-- localStorage and per-chat rows). Drop it on existing databases; fresh
+-- installs simply never create it.
+DROP TABLE IF EXISTS user_settings;
 
 CREATE TABLE IF NOT EXISTS user_storage (
   user_id    INT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,

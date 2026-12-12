@@ -65,6 +65,21 @@ describe("user storage", () => {
     expect(res.body).toEqual({});
   });
 
+  it("rejects oversized values and malformed bulk requests with 400", async () => {
+    const agent = await loggedInAgent();
+
+    const tooBig = await agent.put("/api/storage/blob").send({ value: "x".repeat(90_001) });
+    expect(tooBig.status).toBe(400);
+
+    const badBulk = await agent.post("/api/storage/bulk").send({ keys: "theme" });
+    expect(badBulk.status).toBe(400);
+
+    const tooManyKeys = await agent
+      .post("/api/storage/bulk")
+      .send({ keys: Array(101).fill("k") });
+    expect(tooManyKeys.status).toBe(400);
+  });
+
   it("requires authentication for every storage route", async () => {
     const res = await request(app).get("/api/storage/theme");
     expect(res.status).toBe(401);

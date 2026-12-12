@@ -28,11 +28,11 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
   });
 
   it("rejects a signup with an email that's already taken (case-insensitively)", async () => {
-    await request(app).post("/api/auth/signup").send({ email: "bob@example.com", password: "pw" });
+    await request(app).post("/api/auth/signup").send({ email: "bob@example.com", password: "password123" });
 
     const res = await request(app)
       .post("/api/auth/signup")
-      .send({ email: "BOB@example.com", password: "pw2" });
+      .send({ email: "BOB@example.com", password: "password456" });
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: "Email already in use" });
@@ -41,7 +41,7 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
   it("rejects signup with a malformed email", async () => {
     const res = await request(app)
       .post("/api/auth/signup")
-      .send({ email: "not-an-email", password: "pw" });
+      .send({ email: "not-an-email", password: "password123" });
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: "Please enter a valid email address" });
@@ -67,7 +67,7 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
 
   it("returns the logged-in user from /me using the session cookie set at login", async () => {
     const agent = request.agent(app);
-    await agent.post("/api/auth/signup").send({ email: "dave@example.com", password: "pw" });
+    await agent.post("/api/auth/signup").send({ email: "dave@example.com", password: "password123" });
 
     const me = await agent.get("/api/auth/me");
     expect(me.status).toBe(200);
@@ -82,7 +82,7 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
 
   it("rotates the refresh token on /refresh and issues a usable new access token", async () => {
     const agent = request.agent(app);
-    await agent.post("/api/auth/signup").send({ email: "erin@example.com", password: "pw" });
+    await agent.post("/api/auth/signup").send({ email: "erin@example.com", password: "password123" });
 
     const refreshed = await agent.post("/api/auth/refresh");
     expect(refreshed.status).toBe(200);
@@ -98,7 +98,7 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
 
   it("logs out, clears cookies, and revokes the refresh token so it can't be reused", async () => {
     const agent = request.agent(app);
-    await agent.post("/api/auth/signup").send({ email: "frank@example.com", password: "pw" });
+    await agent.post("/api/auth/signup").send({ email: "frank@example.com", password: "password123" });
     expect(await realDb.count("refresh_tokens")).toBe(1);
 
     const logout = await agent.post("/api/auth/logout");
@@ -116,7 +116,7 @@ describe("auth flow (signup -> login -> me -> refresh -> logout)", () => {
 
   it("blocks access to a protected route after logout clears the session cookie", async () => {
     const agent = request.agent(app);
-    await agent.post("/api/auth/signup").send({ email: "gina@example.com", password: "pw" });
+    await agent.post("/api/auth/signup").send({ email: "gina@example.com", password: "password123" });
     await agent.post("/api/auth/logout");
 
     const res = await agent.get("/api/users/me");

@@ -205,7 +205,6 @@ All API routes are prefixed with `/api`.
 |---|---|
 | `users` | Email, hashed password, display name |
 | `refresh_tokens` | Persisted refresh tokens with expiry |
-| `user_settings` | Per-user theme, language, difficulty, auto-read preferences |
 | `user_storage` | Generic key/value store for syncing client state |
 | `chats` | Chat sessions with mode, language, difficulty, scenario settings, and the conversation context summary |
 | `chat_messages` | Individual messages (sender, text, HTML) per chat |

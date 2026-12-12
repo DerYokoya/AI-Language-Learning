@@ -204,7 +204,6 @@ Toutes les routes API sont préfixées par `/api`.
 |---|---|
 | `users` | E-mail, mot de passe haché, nom d'affichage |
 | `refresh_tokens` | Jetons de rafraîchissement persistants avec date d'expiration |
-| `user_settings` | Thème, langue, niveau de difficulté et préférences de lecture automatique par utilisateur |
 | `user_storage` | Stockage clé/valeur générique pour la synchronisation de l'état du client |
 | `chats` | Sessions de chat avec paramètres de mode, langue, niveau de difficulté et scénario |
 | `chat_messages` | Messages individuels (expéditeur, texte, HTML) par discussion |

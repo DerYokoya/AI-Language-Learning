@@ -63,16 +63,62 @@ describe("per-user data isolation", () => {
     const bobList = await bob.get("/api/chats");
     expect(bobList.body).toEqual([]);
 
-    // Bob can't fetch it directly either — the controller scopes by user_id,
-    // so the row simply isn't found for him.
+    // Bob can't fetch it directly either — ownership is enforced and the
+    // response is a plain 404 (previously it returned 200 with the chat's
+    // messages attached even when the chat row itself wasn't found).
     const bobGet = await bob.get(`/api/chats/${chatId}`);
-    expect(bobGet.body.id).toBeUndefined();
+    expect(bobGet.status).toBe(404);
+    expect(bobGet.body.messages).toBeUndefined();
 
     // Bob's delete for Alice's chat id is a no-op; Alice still has her chat.
-    await bob.delete(`/api/chats/${chatId}`);
+    const bobDelete = await bob.delete(`/api/chats/${chatId}`);
+    expect(bobDelete.status).toBe(404);
     const aliceList = await alice.get("/api/chats");
     expect(aliceList.body).toHaveLength(1);
     expect(aliceList.body[0].id).toBe(chatId);
+  });
+
+  it("does not leak, accept, or destroy messages on another user's chat", async () => {
+    const { agent: alice } = await signup("alice3@example.com");
+    const { agent: bob } = await signup("bob3@example.com");
+
+    const created = await alice.post("/api/chats").send({
+      title: "Alice's private chat",
+      mode: "conversation",
+      language: "Spanish",
+      difficulty: "Beginner",
+    });
+    const chatId = created.body.id;
+    await alice.post(`/api/chats/${chatId}/messages`).send({
+      sender: "user",
+      text: "secret study notes",
+    });
+
+    // Bob cannot read Alice's messages through the chat endpoint.
+    const bobGet = await bob.get(`/api/chats/${chatId}`);
+    expect(bobGet.status).toBe(404);
+    expect(JSON.stringify(bobGet.body)).not.toContain("secret study notes");
+
+    // Bob cannot inject a message into Alice's chat.
+    const bobAdd = await bob.post(`/api/chats/${chatId}/messages`).send({
+      sender: "user",
+      text: "injected",
+    });
+    expect(bobAdd.status).toBe(404);
+
+    // Bob's delete attempt must not wipe Alice's messages. This is the
+    // regression test for the old deleteChat, which deleted chat_messages
+    // BEFORE the ownership-scoped chat delete ran.
+    const bobDelete = await bob.delete(`/api/chats/${chatId}`);
+    expect(bobDelete.status).toBe(404);
+
+    const aliceGet = await alice.get(`/api/chats/${chatId}`);
+    expect(aliceGet.status).toBe(200);
+    expect(aliceGet.body.messages).toHaveLength(1);
+    expect(aliceGet.body.messages[0].text).toBe("secret study notes");
+    expect(
+      await realDb.count("chat_messages")
+    ).toBe(1);
   });
 
   it("keeps one user's key/value storage separate from another's", async () => {

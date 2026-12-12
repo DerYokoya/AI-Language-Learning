@@ -1,6 +1,76 @@
 const client = require("../services/openrouter");
 const AppError = require("../utils/AppError");
 const TEXT_MODEL = "meta/muse-ember-1.1:free";
+const SPEECH_MODEL = "fish-audio/s2.1-pro-free:free";
+
+// Input caps — these endpoints are reachable by guests, so unbounded prompts
+// or message arrays would translate directly into OpenRouter spend.
+const MAX_PROMPT_LENGTH = 8_000;
+const MAX_FIELD_LENGTH = 100;
+const MAX_SUMMARY_LENGTH = 10_000;
+const MAX_MESSAGE_TEXT_LENGTH = 5_000;
+const MAX_RECENT_MESSAGES = 20;
+const MAX_SUMMARY_MESSAGES = 50;
+const DEFAULT_MAX_TOKENS = 2_000;
+
+function requireText(value, name, maxLength = MAX_PROMPT_LENGTH) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new AppError(`${name} is required.`, 400);
+  }
+  if (value.length > maxLength) {
+    throw new AppError(`${name} must be ${maxLength} characters or fewer.`, 400);
+  }
+  return value;
+}
+
+function optionalText(value, name, maxLength) {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") {
+    throw new AppError(`${name} must be a string.`, 400);
+  }
+  if (value.length > maxLength) {
+    throw new AppError(`${name} must be ${maxLength} characters or fewer.`, 400);
+  }
+  return value;
+}
+
+// Validates the fields shared by ask/stream and returns sanitized values.
+// Anything malformed throws AppError(400), which the catch blocks pass
+// through via err.isOperational.
+function validateChatRequest(body) {
+  const { prompt, targetLanguage, difficulty, mode } = body || {};
+  requireText(prompt, "prompt");
+  requireText(targetLanguage, "targetLanguage", MAX_FIELD_LENGTH);
+  requireText(difficulty, "difficulty", MAX_FIELD_LENGTH);
+  if (mode !== undefined && (typeof mode !== "string" || mode.length > MAX_FIELD_LENGTH)) {
+    throw new AppError("mode must be a string.", 400);
+  }
+  return { prompt, targetLanguage, difficulty, mode };
+}
+
+function sanitizeRecentMessages(messages) {
+  if (messages === undefined || messages === null) return [];
+  if (!Array.isArray(messages) || messages.length > MAX_RECENT_MESSAGES) {
+    throw new AppError(
+      `recentMessages must be an array of at most ${MAX_RECENT_MESSAGES} items.`,
+      400,
+    );
+  }
+  return messages.map((m) => ({
+    sender: typeof m?.sender === "string" ? m.sender.slice(0, MAX_FIELD_LENGTH) : "user",
+    text: typeof m?.text === "string" ? m.text.slice(0, MAX_MESSAGE_TEXT_LENGTH) : "",
+  }));
+}
+
+// Maps validation errors thrown above to a 400 instead of the generic 503
+// used for upstream failures. Call first thing in every catch block.
+function passThroughOperational(err, next) {
+  if (err.isOperational) {
+    next(err);
+    return true;
+  }
+  return false;
+}
 
 function buildTutorPrompt(prompt, targetLanguage, difficulty) {
   return `
@@ -37,7 +107,7 @@ function buildContextPrompt(summary, recentMessages) {
 module.exports = {
   async ask(req, res, next) {
     try {
-      const { prompt, targetLanguage, difficulty, mode } = req.body;
+      const { prompt, targetLanguage, difficulty, mode } = validateChatRequest(req.body);
 
       // Special handling for cloze mode - bypass the tutor wrapper entirely
       if (mode === "cloze") {
@@ -57,6 +127,7 @@ module.exports = {
             { role: "user", content: prompt },
           ],
           temperature: 0.3, // Lower temperature for more consistent JSON output
+          max_tokens: 1500,
         });
 
         const reply = completion.choices[0].message.content;
@@ -78,6 +149,7 @@ module.exports = {
             { role: "user", content: prompt },
           ],
           temperature: 0.3,
+          max_tokens: 2500,
         });
         const reply = completion.choices[0].message.content;
         return res.json({ reply });
@@ -95,6 +167,7 @@ module.exports = {
             { role: "user", content: prompt },
           ],
           temperature: 0.5,
+          max_tokens: 200,
         });
         const reply = completion.choices[0].message.content;
         return res.json({ reply });
@@ -107,11 +180,13 @@ module.exports = {
           { role: "system", content: "You are a helpful language tutor." },
           { role: "user", content: fullPrompt },
         ],
+        max_tokens: DEFAULT_MAX_TOKENS,
       });
 
       const reply = completion.choices[0].message.content;
       res.json({ reply });
     } catch (err) {
+      if (passThroughOperational(err, next)) return;
       if (err.status === 429) {
         return next(new AppError("Rate limit reached. Please wait a moment before trying again.", 429));
       }
@@ -122,7 +197,10 @@ module.exports = {
 
   async stream(req, res, next) {
     try {
-      const { prompt, targetLanguage, difficulty, summary, recentMessages } = req.body;
+      const { prompt, targetLanguage, difficulty } = validateChatRequest(req.body);
+      const summary = optionalText(req.body?.summary, "summary", MAX_SUMMARY_LENGTH);
+      const recentMessages = sanitizeRecentMessages(req.body?.recentMessages);
+
       const completion = await client.chat.completions.create({
         model: TEXT_MODEL,
         messages: [
@@ -130,6 +208,7 @@ module.exports = {
           { role: "user", content: buildTutorPrompt(prompt, targetLanguage, difficulty) + buildContextPrompt(summary, recentMessages) },
         ],
         stream: true,
+        max_tokens: DEFAULT_MAX_TOKENS,
       });
 
       res.status(200);
@@ -149,6 +228,7 @@ module.exports = {
         res.write(`event: error\ndata: ${JSON.stringify("AI request failed")}\n\n`);
         return res.end();
       }
+      if (passThroughOperational(err, next)) return;
       if (err.status === 429) {
         return next(new AppError("Rate limit reached. Please wait a moment before trying again.", 429));
       }
@@ -159,9 +239,25 @@ module.exports = {
 
   async summarize(req, res, next) {
     try {
-      const { summary, messages } = req.body;
+      const summary = optionalText(req.body?.summary, "summary", MAX_SUMMARY_LENGTH);
+      const { messages } = req.body || {};
+      if (
+        messages !== undefined &&
+        messages !== null &&
+        (!Array.isArray(messages) || messages.length > MAX_SUMMARY_MESSAGES)
+      ) {
+        throw new AppError(
+          `messages must be an array of at most ${MAX_SUMMARY_MESSAGES} items.`,
+          400,
+        );
+      }
       const transcript = (messages || [])
-        .map(({ sender, text }) => `${sender === "user" ? "Student" : "Tutor"}: ${text}`)
+        .map(
+          (m) =>
+            `${m && m.sender === "user" ? "Student" : "Tutor"}: ${
+              typeof m?.text === "string" ? m.text.slice(0, MAX_MESSAGE_TEXT_LENGTH) : ""
+            }`,
+        )
         .join("\n");
       const completion = await client.chat.completions.create({
         model: TEXT_MODEL,
@@ -176,9 +272,11 @@ module.exports = {
           },
         ],
         temperature: 0.2,
+        max_tokens: 500,
       });
       res.json({ summary: completion.choices[0].message.content });
     } catch (err) {
+      if (passThroughOperational(err, next)) return;
       if (err.status === 429) {
         return next(new AppError("Rate limit reached. Please wait a moment before trying again.", 429));
       }
@@ -198,7 +296,7 @@ module.exports = {
       }
 
       const audio = await client.audio.speech.create({
-        model: "fish-audio/s2.1-pro-free:free",
+        model: SPEECH_MODEL,
         input: input.trim(),
         response_format: "mp3",
       });
@@ -207,6 +305,7 @@ module.exports = {
       res.setHeader("Cache-Control", "no-store");
       res.send(Buffer.from(await audio.arrayBuffer()));
     } catch (err) {
+      if (passThroughOperational(err, next)) return;
       if (err.status === 429) {
         return next(new AppError("Rate limit reached. Please wait a moment before trying again.", 429));
       }

@@ -5,7 +5,7 @@
  */
 const db = require("../../../src/db/connection");
 
-const TABLES = ["chat_messages", "chats", "flashcards", "user_storage", "user_settings", "refresh_tokens", "users"];
+const TABLES = ["chat_messages", "chats", "flashcards", "user_storage", "refresh_tokens", "users"];
 
 async function reset() {
   await db.query(`TRUNCATE ${TABLES.join(", ")} RESTART IDENTITY CASCADE`);
