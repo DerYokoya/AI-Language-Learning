@@ -16,12 +16,13 @@ export const appStorage = {
         const res = await fetch(`/api/storage/${encodeURIComponent(key)}`, {
           credentials: "include",
         });
-        if (!res.ok) return null;
-        const data = await res.json();
-        return data.value ?? null;
+        if (res.ok) {
+          const data = await res.json();
+          return data.value ?? null;
+        }
+        // Server error — fall back to the local copy below.
       } catch {
         // Fallback to localStorage on network error
-        return storage.getItem(key);
       }
     }
     return storage.getItem(key);
@@ -30,13 +31,16 @@ export const appStorage = {
   async setItem(key, value) {
     if (window.currentUser) {
       try {
-        await fetch(`/api/storage/${encodeURIComponent(key)}`, {
+        const res = await fetch(`/api/storage/${encodeURIComponent(key)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({ value: String(value) }),
         });
-        return;
+        if (res.ok) return;
+        console.warn(
+          `Server storage write failed (${res.status}) for "${key}"; using local storage`,
+        );
       } catch {
         // Fallback
       }
@@ -47,11 +51,14 @@ export const appStorage = {
   async removeItem(key) {
     if (window.currentUser) {
       try {
-        await fetch(`/api/storage/${encodeURIComponent(key)}`, {
+        const res = await fetch(`/api/storage/${encodeURIComponent(key)}`, {
           method: "DELETE",
           credentials: "include",
         });
-        return;
+        if (res.ok) return;
+        console.warn(
+          `Server storage delete failed (${res.status}) for "${key}"; using local storage`,
+        );
       } catch {
         // Fallback
       }

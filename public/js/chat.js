@@ -401,13 +401,15 @@ export async function sendMessage() {
       const errorMessage = response.status === 403
         ? "Your security token expired. Please refresh the page and try again."
         : errorBody.error || "Server error. Please try again.";
-      addMessage(`⚠️ ${errorMessage}`, "ai");
+      // system-error, not "ai" — error notices must not be persisted to the
+      // chat history/DB or fed back into the model as if the tutor said them.
+      addMessage(`⚠️ ${errorMessage}`, "system-error");
       return;
     }
 
     if (!response.body) {
       hideTyping();
-      addMessage("⚠️ AI returned an empty response.", "ai");
+      addMessage("⚠️ AI returned an empty response.", "system-error");
       return;
     }
 
@@ -457,7 +459,7 @@ export async function sendMessage() {
 
     if (!reply) {
       hideTyping();
-      addMessage("⚠️ AI returned an empty response.", "ai");
+      addMessage("⚠️ AI returned an empty response.", "system-error");
       return;
     }
 
@@ -472,7 +474,7 @@ export async function sendMessage() {
     }
   } catch (err) {
     hideTyping();
-    addMessage("⚠️ Network error. Check your server.", "ai");
+    addMessage("⚠️ Network error. Check your server.", "system-error");
     console.error(err);
   }
 }

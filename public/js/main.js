@@ -47,7 +47,7 @@ async function apiCreateChat(chat) {
 }
 
 async function apiUpdateChat(chat) {
-  await fetch(`/api/chats/${chat.id}`, {
+  const res = await fetch(`/api/chats/${chat.id}`, {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -58,8 +58,10 @@ async function apiUpdateChat(chat) {
       difficulty: chat.difficulty,
       scenario: chat.scenario,
       autoReadEnabled: chat.autoReadEnabled,
+      contextSummary: chat.contextSummary,
     }),
   });
+  if (!res.ok) throw new Error(`Failed to update chat (${res.status})`);
 }
 
 async function apiAddMessage(chatId, { sender, text, html }) {
@@ -95,10 +97,11 @@ async function migrateGuestChatsToServer(chats) {
 }
 
 async function apiDeleteChat(chatId) {
-  await fetch(`/api/chats/${chatId}`, {
+  const res = await fetch(`/api/chats/${chatId}`, {
     method: "DELETE",
     credentials: "include",
   });
+  if (!res.ok) throw new Error(`Failed to delete chat (${res.status})`);
 }
 
 // DOM Elements
