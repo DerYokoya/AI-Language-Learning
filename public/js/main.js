@@ -80,20 +80,24 @@ async function apiGetChat(chatId) {
   return res.json(); // { …chatRow, messages: [...] }
 }
 
-async function migrateGuestChatsToServer(chats) {
-  for (const guestChat of chats) {
-    const serverChat = await apiCreateChat(guestChat);
-    const messages = Array.isArray(guestChat.history) ? guestChat.history : [];
+async function migrateOneGuestChat(guestChat) {
+  const serverChat = await apiCreateChat(guestChat);
+  const messages = Array.isArray(guestChat.history) ? guestChat.history : [];
 
-    for (const message of messages) {
-      if (message.sender !== "user" && message.sender !== "ai") continue;
-      await apiAddMessage(serverChat.id, {
-        sender: message.sender,
-        text: message.text,
-        html: message.html,
-      });
-    }
+  // Messages within a chat must be posted sequentially to preserve order;
+  // different chats are independent, so they migrate in parallel.
+  for (const message of messages) {
+    if (message.sender !== "user" && message.sender !== "ai") continue;
+    await apiAddMessage(serverChat.id, {
+      sender: message.sender,
+      text: message.text,
+      html: message.html,
+    });
   }
+}
+
+async function migrateGuestChatsToServer(chats) {
+  await Promise.all(chats.map(migrateOneGuestChat));
 }
 
 async function apiDeleteChat(chatId) {

@@ -1,7 +1,17 @@
-const client = require("../services/openrouter");
+const { chatCreate, speechCreate } = require("../utils/aiQueue");
+const aiCache = require("../utils/aiCache");
 const AppError = require("../utils/AppError");
 const TEXT_MODEL = "meta/muse-ember-1.1:free";
 const SPEECH_MODEL = "fish-audio/s2.1-pro-free:free";
+// Optional OpenRouter fallback: when AI_FALLBACK_MODEL is set, requests use the
+// `models` array so OpenRouter retries on the fallback if the primary fails.
+const FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || "";
+
+function modelFields() {
+  return FALLBACK_MODEL
+    ? { models: [TEXT_MODEL, FALLBACK_MODEL] }
+    : { model: TEXT_MODEL };
+}
 
 // Input caps — these endpoints are reachable by guests, so unbounded prompts
 // or message arrays would translate directly into OpenRouter spend.
@@ -108,11 +118,18 @@ module.exports = {
   async ask(req, res, next) {
     try {
       const { prompt, targetLanguage, difficulty, mode } = validateChatRequest(req.body);
+      const cacheKey = aiCache.keyFor({
+        mode: mode || "tutor",
+        prompt,
+        targetLanguage,
+        difficulty,
+      });
 
       // Special handling for cloze mode - bypass the tutor wrapper entirely
       if (mode === "cloze") {
-        const completion = await client.chat.completions.create({
-          model: TEXT_MODEL,
+        const { value: reply } = await aiCache.remember(cacheKey, async () => {
+          const completion = await chatCreate({
+          ...modelFields(),
           messages: [
             { 
               role: "system", 
@@ -128,16 +145,17 @@ module.exports = {
           ],
           temperature: 0.3, // Lower temperature for more consistent JSON output
           max_tokens: 1500,
+          });
+          return completion.choices[0].message.content;
         });
-
-        const reply = completion.choices[0].message.content;
         return res.json({ reply });
       }
 
       // Flashcard mode — also needs clean JSON output, not tutor prose
       if (mode === "flashcard") {
-        const completion = await client.chat.completions.create({
-          model: TEXT_MODEL,
+        const { value: reply } = await aiCache.remember(cacheKey, async () => {
+          const completion = await chatCreate({
+          ...modelFields(),
           messages: [
             {
               role: "system",
@@ -150,15 +168,17 @@ module.exports = {
           ],
           temperature: 0.3,
           max_tokens: 2500,
+          });
+          return completion.choices[0].message.content;
         });
-        const reply = completion.choices[0].message.content;
         return res.json({ reply });
       }
 
       // Listening mode — must return ONLY the sentence, no extra text
       if (mode === "listening") {
-        const completion = await client.chat.completions.create({
-          model: TEXT_MODEL,
+        const { value: reply } = await aiCache.remember(cacheKey, async () => {
+          const completion = await chatCreate({
+          ...modelFields(),
           messages: [
             {
               role: "system",
@@ -168,22 +188,24 @@ module.exports = {
           ],
           temperature: 0.5,
           max_tokens: 200,
+          });
+          return completion.choices[0].message.content;
         });
-        const reply = completion.choices[0].message.content;
         return res.json({ reply });
       }
       const fullPrompt = buildTutorPrompt(prompt, targetLanguage, difficulty);
 
-      const completion = await client.chat.completions.create({
-        model: TEXT_MODEL,
-        messages: [
-          { role: "system", content: "You are a helpful language tutor." },
-          { role: "user", content: fullPrompt },
-        ],
-        max_tokens: DEFAULT_MAX_TOKENS,
+      const { value: reply } = await aiCache.remember(cacheKey, async () => {
+        const completion = await chatCreate({
+          ...modelFields(),
+          messages: [
+            { role: "system", content: "You are a helpful language tutor." },
+            { role: "user", content: fullPrompt },
+          ],
+          max_tokens: DEFAULT_MAX_TOKENS,
+        });
+        return completion.choices[0].message.content;
       });
-
-      const reply = completion.choices[0].message.content;
       res.json({ reply });
     } catch (err) {
       if (passThroughOperational(err, next)) return;
@@ -201,8 +223,8 @@ module.exports = {
       const summary = optionalText(req.body?.summary, "summary", MAX_SUMMARY_LENGTH);
       const recentMessages = sanitizeRecentMessages(req.body?.recentMessages);
 
-      const completion = await client.chat.completions.create({
-        model: TEXT_MODEL,
+      const completion = await chatCreate({
+        ...modelFields(),
         messages: [
           { role: "system", content: "You are a helpful language tutor." },
           { role: "user", content: buildTutorPrompt(prompt, targetLanguage, difficulty) + buildContextPrompt(summary, recentMessages) },
@@ -215,14 +237,33 @@ module.exports = {
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
+      // Tell proxies (nginx/Render) not to buffer the stream.
+      res.setHeader("X-Accel-Buffering", "no");
       if (typeof res.flushHeaders === "function") res.flushHeaders();
 
-      for await (const chunk of completion) {
-        const content = chunk.choices?.[0]?.delta?.content;
-        if (content) res.write(`data: ${JSON.stringify(content)}\n\n`);
+      // SSE comment heartbeat keeps the connection alive through proxies with
+      // idle timeouts (e.g. Render's ~100s request limit).
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          try {
+            res.write(": ping\n\n");
+          } catch {}
+        }
+      }, 15_000);
+      if (typeof res.on === "function") {
+        res.on("close", () => clearInterval(heartbeat));
       }
-      res.write("data: [DONE]\n\n");
-      res.end();
+
+      try {
+        for await (const chunk of completion) {
+          const content = chunk.choices?.[0]?.delta?.content;
+          if (content) res.write(`data: ${JSON.stringify(content)}\n\n`);
+        }
+        res.write("data: [DONE]\n\n");
+        res.end();
+      } finally {
+        clearInterval(heartbeat);
+      }
     } catch (err) {
       if (res.headersSent) {
         res.write(`event: error\ndata: ${JSON.stringify("AI request failed")}\n\n`);
@@ -259,8 +300,8 @@ module.exports = {
             }`,
         )
         .join("\n");
-      const completion = await client.chat.completions.create({
-        model: TEXT_MODEL,
+      const completion = await chatCreate({
+        ...modelFields(),
         messages: [
           {
             role: "system",
@@ -275,6 +316,7 @@ module.exports = {
         max_tokens: 500,
       });
       res.json({ summary: completion.choices[0].message.content });
+
     } catch (err) {
       if (passThroughOperational(err, next)) return;
       if (err.status === 429) {
@@ -295,7 +337,7 @@ module.exports = {
         return next(new AppError("Text to read must be 5000 characters or fewer.", 400));
       }
 
-      const audio = await client.audio.speech.create({
+      const audio = await speechCreate({
         model: SPEECH_MODEL,
         input: input.trim(),
         response_format: "mp3",

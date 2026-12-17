@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS chats (
 );
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS context_summary TEXT DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_chats_user ON chats(user_id);
+-- Chat lists are ordered by recency; cover the sort to avoid a filesort.
+CREATE INDEX IF NOT EXISTS idx_chats_user_updated ON chats(user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id         SERIAL PRIMARY KEY,
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages(chat_id);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_chat_created ON chat_messages(chat_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS flashcards (
   id           SERIAL PRIMARY KEY,
@@ -69,3 +72,5 @@ CREATE TABLE IF NOT EXISTS flashcards (
   added_at     TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_flashcards_user ON flashcards(user_id);
+-- Flashcard lookups filter by language+difficulty within a user.
+CREATE INDEX IF NOT EXISTS idx_flashcards_user_lookup ON flashcards(user_id, language, difficulty);
