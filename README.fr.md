@@ -484,7 +484,7 @@ Chaque job démarre un conteneur PostgreSQL 16 temporaire comme service : la CI 
 
 | Étape | Description |
 |---|---|
-| **Démarrer PostgreSQL** | `services: postgres` (`postgres:16`), avec `TEST_DATABASE_URL` pointant vers ce service |
+| **Démarrer PostgreSQL** | `services: postgres` (`public.ecr.aws/docker/library/postgres:16`), avec `TEST_DATABASE_URL` pointant vers ce service |
 | **Charger le schéma** | `psql "$TEST_DATABASE_URL" -f src/db/schema.sql` |
 | **Run unit tests** | `bash ./automatic_tests/run-unit-tests.sh` — la suite `tests/*.test.js` |
 | **Run integration tests** | `bash ./automatic_tests/run-integration-tests.sh`. La suite complète au niveau HTTP dans `tests/integration/`, exécutée sur le vrai service PostgreSQL |

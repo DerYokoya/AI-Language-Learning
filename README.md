@@ -485,7 +485,7 @@ Each job starts a throwaway PostgreSQL 16 container as a service, so CI never to
 
 | Step | What it does |
 |---|---|
-| **Start PostgreSQL** | `services: postgres` (`postgres:16`) with `TEST_DATABASE_URL` pointing at it |
+| **Start PostgreSQL** | `services: postgres` (`public.ecr.aws/docker/library/postgres:16`) with `TEST_DATABASE_URL` pointing at it |
 | **Load database schema** | `psql "$TEST_DATABASE_URL" -f src/db/schema.sql` |
 | **Run unit tests** | `bash ./automatic_tests/run-unit-tests.sh` — the `tests/*.test.js` suite |
 | **Run integration tests** | `bash ./automatic_tests/run-integration-tests.sh` — the full HTTP-level suite in `tests/integration/`, run against the real PostgreSQL service |
