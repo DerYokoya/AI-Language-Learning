@@ -1,0 +1,56 @@
+name: Dependabot auto-merge
+
+# pull_request_target is required: workflows triggered by Dependabot receive a
+# read-only GITHUB_TOKEN. This job never checks out or runs PR code — it only
+# reads the PR title and calls `gh pr merge`, so untrusted code is never executed.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - name: Check semver bump type
+        id: bump
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Dependabot titles look like: "Bump express from 4.18.2 to 4.19.0"
+          # Grouped PRs ("Bump the npm group ...") have no versions -> treated as major.
+          # Grouped minor/patch PRs are titled "Bump the npm-minor-patch group ..."
+          if [[ "$PR_TITLE" == *"npm-minor-patch group"* ]]; then
+            bump="minor-or-patch"
+          elif [[ "$PR_TITLE" =~ from\ v?([0-9]+)\.[0-9]+(\.[0-9]+)?.*\ to\ v?([0-9]+)\. ]]; then
+            old_major="${BASH_REMATCH[1]}"
+            new_major="${BASH_REMATCH[3]}"
+            old_minor=$(printf '%s' "$PR_TITLE" | sed -nE 's/.* from v?[0-9]+\.([0-9]+).*/\1/p')
+            new_minor=$(printf '%s' "$PR_TITLE" | sed -nE 's/.* to v?[0-9]+\.([0-9]+).*/\1/p')
+            # For 0.x packages, a minor bump is effectively breaking
+            if [[ "$old_major" == "0" && "$old_minor" != "$new_minor" ]]; then
+              bump="major"
+            elif [[ "$old_major" != "$new_major" ]]; then
+              bump="major"
+            else
+              bump="minor-or-patch"
+            fi
+          else
+            bump="unknown"
+          fi
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+          echo "Detected bump type: $bump (title: $PR_TITLE)"
+
+      - name: Enable auto-merge for non-major bumps
+        if: steps.bump.outputs.bump == 'minor-or-patch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr merge --auto --squash --repo "$REPO" "$PR_NUMBER" \
+            && echo "Auto-merge queued; will merge once CI checks pass."
